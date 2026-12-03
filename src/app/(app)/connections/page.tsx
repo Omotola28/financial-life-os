@@ -5,7 +5,7 @@ import { EnableBankingClient, type Aspsp, type EnableBankingApp } from "@/lib/pr
 import type { RemoteAccount } from "@/lib/providers/types";
 import { TYPE_LABELS } from "@/components/ui";
 import { ACCOUNT_TYPES } from "@/server/accounts";
-import { externalIdFor, getConnectionRow, listConnections, readCredentials, recentSyncRuns, type ConnectionView } from "@/server/connections";
+import { externalIdFor, getConnectionRow, isFeed, listConnections, readCredentials, recentSyncRuns, type ConnectionView } from "@/server/connections";
 import { appOrigin, callbackPath } from "@/server/origin";
 import {
   createLinkedAccountAction,
@@ -86,7 +86,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
             import still work alongside them.
           </p>
         </div>
-        {connections.some((c) => c.key !== "enablebanking") && (
+        {connections.some((c) => isFeed(c.key)) && (
           <form action={syncNowAction}>
             <input type="hidden" name="key" value="all" />
             <button type="submit">Sync all now</button>

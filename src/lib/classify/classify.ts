@@ -89,6 +89,12 @@ export function classify(input: ClassifyInput, rules: Rule[]): ClassifyResult {
     .filter((r) => (r.accountId === null || r.accountId === input.accountId) && lower.includes(r.pattern.toLowerCase()))
     .sort((a, b) => Number(b.accountId !== null) - Number(a.accountId !== null) || a.priority - b.priority)[0];
   if (matched) {
+    // Money going the opposite way to the rule (a refund, or paying someone back) needs a look.
+    const opposite = matched.kind === "spending" && input.amountMinor > 0 ? "refund" : matched.kind === "income" && input.amountMinor < 0 ? "spending" : null;
+    if (opposite) {
+      const categoryId = opposite === "refund" ? matched.categoryId : null;
+      return { kind: opposite, categoryName: null, categoryId, confidence: "low", reason: `Opposite direction to rule "${matched.pattern}"` };
+    }
     return {
       kind: matched.kind ?? (input.amountMinor < 0 ? "spending" : "income"),
       categoryName: null,

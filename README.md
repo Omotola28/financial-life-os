@@ -21,6 +21,7 @@ Private app for understanding my personal finances and OMS Digital Ltd's, kept s
   - Credentials are AES-256-GCM encrypted in `connections`; never sent to the browser or included in exports.
   - Aviva has no public API: pension valuations stay manual.
 - Transactions: search/filter, types and categories, notes, OMS Digital ↔ me classification (salary, dividend, expense reimbursement, director's loan in/out), rules, review queue.
+- **Suggest with AI** (from Review): groups uncertain transactions by merchant and asks Groq's free tier for a category. Only merchant text, direction and account type are sent. Accepted answers are saved as corrections, plus a rule when its pattern can't catch another merchant. The key is added in the app and stored encrypted.
 - Transfer detection between my own accounts (incl. card repayments); confirm/reject. A confirmed personal↔company link becomes "OMS Digital ↔ me", not a transfer.
 - Overview: net worth, accessible cash, debt, ISA, pension, company cash/liabilities, monthly cash flow with month picker, spending by category, data-completeness warnings.
 - Export: full JSON backup and transactions CSV. Exports exclude users, sessions and provider credentials.
@@ -38,6 +39,8 @@ src/
   lib/providers/         Provider adapters (Enable Banking, Monzo, Trading 212, FreeAgent): HTTP + mapping only
   server/sync.ts         Sync engine: linked accounts → balances + transactions, start dates, run log
   server/connections.ts  Encrypted credentials, OAuth state, account linking
+  lib/ai/merchants.ts    Merchant grouping and the Groq request
+  server/suggestions.ts  AI suggestions for Review: grouping, accepting, rules
   lib/import/keys.ts     Stable transaction keys (provider ID or deterministic hash)
   lib/classify/          automatic classification + transfer matching (pure functions)
   lib/metrics/           net worth + cash flow (pure functions)

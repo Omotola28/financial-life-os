@@ -11,9 +11,12 @@ export function familyOf(key: string) {
   return key.split(":")[0] as "monzo" | "freeagent" | "enablebanking" | "trading212";
 }
 
+/** Holds the API key for AI suggestions in Review. Not a data feed. */
+export const AI_CONNECTION = "groq";
+
 /** Keys that hold data feeds (the bare "enablebanking" row only holds app credentials). */
 export function isFeed(key: string) {
-  return key !== "enablebanking";
+  return key !== "enablebanking" && key !== AI_CONNECTION;
 }
 
 export function slug(s: string) {

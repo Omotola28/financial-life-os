@@ -36,9 +36,12 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
               : "Your corrections are kept separately from imported data and survive re-imports."}
           </p>
         </div>
-        <form action={refreshTransfersAction}>
-          <button type="submit" className="secondary small">Find transfer matches</button>
-        </form>
+        <div className="row-form">
+          {reviewMode && <Link href="/transactions/suggest" className="button small">Suggest with AI</Link>}
+          <form action={refreshTransfersAction}>
+            <button type="submit" className="secondary small">Find transfer matches</button>
+          </form>
+        </div>
       </div>
 
       <form className="card section" method="get" role="search" aria-label="Filter transactions">
