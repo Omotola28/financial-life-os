@@ -73,6 +73,30 @@ function importRows(csv: string, accountType: "current" | "credit_card" = "curre
 // ------------------------------------------------------------------ layouts
 
 describe("PDF statements", () => {
+  it("Lloyds online statement: ignores invisible screen-reader labels around every cell", async () => {
+    const d = (await Doc.create()).newPage();
+    const cols: Col[] = [{ x: 57 }, { x: 122 }, { x: 271 }, { x: 375, right: true }, { x: 453, right: true }, { x: 538, right: true }];
+    const heads = ["Date", "Description", "Type", "Money In (£)", "Money Out (£)", "Balance (£)"];
+    const tagged = (cells: (string | null)[], labels: string[]) => {
+      d.row(cols, labels, 0.1, 9); // hidden label just above the cell
+      d.row(cols, cells.map((c) => (c ? "." : "blank.")), 0.1, 0); // hidden full stop on the same baseline
+      d.row(cols, cells, 9, 16);
+    };
+    tagged(heads, heads.map(() => "Column"));
+    tagged(["01 Apr 26", "WATER CO", "DD", null, "30.00", "970.00"], heads);
+    tagged(["02 Apr 26", "INTEREST (GROSS)", null, "2.00", null, "972.00"], heads);
+    tagged(["03 Apr 26", "CORNER SHOP", "DEB", null, "12.50", "959.50"], heads);
+    d.text("(Continued on next page)", 57);
+    const res = await convert(await d.bytes());
+    expect(res.layout).toBe("columns");
+    expect(res.warnings).toEqual([]);
+    expect(importRows(res.csv)).toEqual([
+      { date: "2026-04-01", desc: "WATER CO", amount: -3000, balance: 97000 },
+      { date: "2026-04-02", desc: "INTEREST (GROSS)", amount: 200, balance: 97200 },
+      { date: "2026-04-03", desc: "CORNER SHOP", amount: -1250, balance: 95950 },
+    ]);
+  });
+
   it("reads a Lloyds-style statement: in/out/balance columns, wrapped descriptions, two pages", async () => {
     const d = await Doc.create();
     const cols: Col[] = [{ x: 40 }, { x: 95 }, { x: 290 }, { x: 390, right: true }, { x: 460, right: true }, { x: 545, right: true }];

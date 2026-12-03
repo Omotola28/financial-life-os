@@ -75,12 +75,14 @@ const MONTHS: Record<string, number> = {
 const MONEY_RE = /^([-−+])?\s?£?\s?(\()?\s?£?(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})\s?(\))?\s?(CR|DR|OD|-)?$/i;
 /** Summary lines inside or after the table (tested against the line's description text). */
 const SKIP_RE = /^(balance )?(brought|carried) forward\b|^(opening|closing|start|end|previous|new|statement) balance\b|^balance (b\/f|c\/f|on)\b|^(sub-?)?totals?\b/i;
-const PAGE_NOISE_RE = /^(page\s+\d+(\s+of\s+\d+)?|continued( on next page)?|\d+\s*\/\s*\d+)$/i;
+const PAGE_NOISE_RE = /^\(?(page\s+\d+(\s+of\s+\d+)?|continued( on (the )?next page)?|\d+\s*\/\s*\d+)\)?$/i;
+/** Lloyds prints invisible 0.1pt screen-reader labels ("Column", "Date", "blank.") around every cell. */
+const MIN_VISIBLE_HEIGHT = 2;
 
 // ---------------------------------------------------------------- layout
 
 function toLines(page: PdfPage): Line[] {
-  const items = page.filter((i) => i.str.trim() !== "").sort((a, b) => a.y - b.y || a.x - b.x);
+  const items = page.filter((i) => i.str.trim() !== "" && i.h >= MIN_VISIBLE_HEIGHT).sort((a, b) => a.y - b.y || a.x - b.x);
   const groups: { y: number; h: number; items: PdfItem[] }[] = [];
   for (const it of items) {
     const g = groups.at(-1);
