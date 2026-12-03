@@ -4,7 +4,7 @@ import { schema } from "@/db";
 import { sha256 } from "@/lib/crypto";
 import { applyMapping, readCsv, type ParsedRow, type ParseResult } from "@/lib/csv/parse";
 import { detectPreset, headerSignature, mappingSchema, type Mapping } from "@/lib/csv/mapping";
-import { classify, type Rule } from "@/lib/classify/classify";
+import { insertTransactions, lockAccount } from "./ingest";
 import { audit } from "./accounts";
 import { refreshTransferSuggestions } from "./transactions";
 
@@ -34,7 +34,15 @@ export async function resolveMapping(db: DB, accountId: string, csvText: string,
     .where(and(eq(schema.importProfiles.accountId, accountId), eq(schema.importProfiles.headerSignature, sig)));
   if (saved) return { mapping: mappingSchema.parse(saved.mapping), source: "saved" as const, headers, presetLabel: saved.name };
   const preset = detectPreset(headers);
-  if (preset) return { mapping: preset.mapping, source: "preset" as const, headers, presetLabel: preset.label };
+  if (preset) {
+    let mapping = preset.mapping;
+    if (preset.id === "pdf-amount" && mapping.amount.mode === "signed") {
+      // Card statements print charges as positive amounts.
+      const [acc] = await db.select({ type: schema.accounts.type }).from(schema.accounts).where(eq(schema.accounts.id, accountId));
+      if (acc?.type === "credit_card") mapping = { ...mapping, amount: { ...mapping.amount, invert: true } };
+    }
+    return { mapping, source: "preset" as const, headers, presetLabel: preset.label };
+  }
   return { mapping: null, source: "none" as const, headers, presetLabel: null };
 }
 
@@ -144,13 +152,7 @@ export async function commitImport(db: DB, opts: CommitOptions) {
   );
 
   const result = await db.transaction(async (tx) => {
-    const [acc] = await tx
-      .select({ account: schema.accounts, entity: schema.entities })
-      .from(schema.accounts)
-      .innerJoin(schema.entities, eq(schema.entities.id, schema.accounts.entityId))
-      .where(eq(schema.accounts.id, opts.accountId))
-      .for("update", { of: schema.accounts }); // serialise concurrent imports into one account
-    if (!acc) throw new Error("Account not found");
+    const acc = await lockAccount(tx, opts.accountId); // serialise concurrent imports into one account
 
     const [batch] = await tx
       .insert(schema.importBatches)
@@ -166,60 +168,13 @@ export async function commitImport(db: DB, opts: CommitOptions) {
       })
       .returning();
 
-    const ruleRows = await tx.select().from(schema.rules);
-    const rules: Rule[] = ruleRows.map((r) => ({ ...r, kind: r.kind }));
-    const cats = await tx.select().from(schema.categories);
-    const catByName = new Map(cats.map((c) => [c.name, c.id]));
-
-    let inserted = 0;
-    for (const chunk of chunks(toInsert, 200)) {
-      const raws = await tx
-        .insert(schema.rawRecords)
-        .values(chunk.map((r) => ({ batchId: batch.id, accountId: opts.accountId, externalKey: r.externalKey, payload: r.raw })))
-        .returning({ id: schema.rawRecords.id, key: schema.rawRecords.externalKey });
-      const rawByKey = new Map(raws.map((r) => [r.key, r.id]));
-
-      const values = chunk.map((r) => {
-        const c = classify(
-          {
-            accountId: opts.accountId,
-            accountType: acc.account.type,
-            entityKind: acc.entity.kind,
-            amountMinor: r.amountMinor,
-            description: r.description,
-            merchant: r.merchant,
-            providerType: r.providerType,
-            providerCategory: r.providerCategory,
-          },
-          rules,
-        );
-        return {
-          accountId: opts.accountId,
-          externalKey: r.externalKey,
-          postedOn: r.postedOn,
-          amountMinor: r.amountMinor,
-          currency: r.currency,
-          originalAmountMinor: r.originalAmountMinor,
-          originalCurrency: r.originalCurrency,
-          description: r.description,
-          merchant: r.merchant,
-          providerCategory: r.providerCategory,
-          providerType: r.providerType,
-          autoKind: c.kind,
-          autoCategoryId: c.categoryId ?? (c.categoryName ? catByName.get(c.categoryName) ?? null : null),
-          autoConfidence: c.confidence,
-          rawRecordId: rawByKey.get(r.externalKey) ?? null,
-          batchId: batch.id,
-        };
-      });
-      // ON CONFLICT DO NOTHING makes the import idempotent even if two imports race.
-      const res = await tx
-        .insert(schema.transactions)
-        .values(values)
-        .onConflictDoNothing({ target: [schema.transactions.accountId, schema.transactions.externalKey] })
-        .returning({ id: schema.transactions.id });
-      inserted += res.length;
-    }
+    const inserted = await insertTransactions(tx, {
+      accountId: opts.accountId,
+      accountType: acc.account.type,
+      entityKind: acc.entity.kind,
+      batchId: batch.id,
+      rows: toInsert,
+    });
 
     const duplicates = preview.rows.length - inserted;
     await tx
@@ -268,8 +223,4 @@ export async function commitImport(db: DB, opts: CommitOptions) {
 
   const suggestions = await refreshTransferSuggestions(db);
   return { ...result, transferSuggestions: suggestions };
-}
-
-function* chunks<T>(arr: T[], n: number) {
-  for (let i = 0; i < arr.length; i += n) yield arr.slice(i, i + n);
 }

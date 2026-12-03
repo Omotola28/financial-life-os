@@ -34,7 +34,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       {!hasAccounts && (
         <div className="callout info">
           <strong>Start here:</strong> <Link href="/accounts/new">add your accounts</Link>, then{" "}
-          <Link href="/import">import CSV statements</Link> from {fmtDate(o.reviewStart)} onwards.
+          <Link href="/import">import statements (CSV or PDF)</Link> from {fmtDate(o.reviewStart)} onwards.
         </div>
       )}
 

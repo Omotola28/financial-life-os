@@ -94,6 +94,34 @@ export const PRESETS: Preset[] = [
     },
     notes: "Amex shows purchases as positive and payments/refunds as negative; the importer flips this so purchases are money out. If your export has a Reference column it is used as the transaction ID.",
   },
+  {
+    id: "pdf-split",
+    label: "PDF statement (money in / money out columns)",
+    requiredHeaders: ["date", "description", "paid out", "paid in"],
+    mapping: {
+      dateColumn: "Date",
+      dateFormat: "YYYY-MM-DD",
+      descriptionColumns: ["Description"],
+      amount: { mode: "split", outColumn: "Paid out", inColumn: "Paid in" },
+      balanceColumn: "Balance",
+      typeColumn: "Type",
+    },
+    notes: "Rows read from a PDF statement in this browser. Check the preview against the PDF before importing.",
+  },
+  {
+    id: "pdf-amount",
+    label: "PDF statement (single amount column)",
+    requiredHeaders: ["date", "description", "amount (statement)"],
+    mapping: {
+      dateColumn: "Date",
+      dateFormat: "YYYY-MM-DD",
+      descriptionColumns: ["Description"],
+      amount: { mode: "signed", column: "Amount (statement)", invert: false },
+      balanceColumn: "Balance",
+      typeColumn: "Type",
+    },
+    notes: "Rows read from a PDF statement. For credit cards, charges are shown positive on the statement and are flipped to money out.",
+  },
 ];
 
 export function normaliseHeader(h: string) {

@@ -6,6 +6,8 @@ import { previewImportAction, commitImportAction } from "../actions";
 import type { Preview } from "@/server/imports";
 import type { Mapping } from "@/lib/csv/mapping";
 import { DATE_FORMATS } from "@/lib/csv/mapping";
+import { statementToCsv, type StatementResult } from "@/lib/pdf/statement";
+import { PdfPasswordError } from "@/lib/pdf/extract";
 
 type Account = { id: string; name: string; entityName: string; provider: string };
 
@@ -22,6 +24,10 @@ export function Importer({ accounts, initialAccountId }: { accounts: Account[]; 
   const [includeFuzzy, setIncludeFuzzy] = useState(false);
   const [recordBalance, setRecordBalance] = useState(true);
   const [pending, start] = useTransition();
+  const [pdfInfo, setPdfInfo] = useState<Omit<StatementResult, "csv"> | null>(null);
+  const [locked, setLocked] = useState<{ file: File; incorrect: boolean } | null>(null);
+  const [password, setPassword] = useState("");
+  const [reading, setReading] = useState(false);
 
   function runPreview(text: string, m?: Mapping) {
     setError(null);
@@ -39,7 +45,12 @@ export function Importer({ accounts, initialAccountId }: { accounts: Account[]; 
 
   async function onFile(f: File | undefined) {
     setPreview(null);
+    setPdfInfo(null);
+    setLocked(null);
+    setError(null);
+    setDone(null);
     if (!f) return;
+    if (isPdf(f)) return readPdf(f);
     if (f.size > 8_000_000) {
       setError("File is larger than 8 MB.");
       return;
@@ -47,6 +58,34 @@ export function Importer({ accounts, initialAccountId }: { accounts: Account[]; 
     const text = await f.text();
     setFile({ name: f.name, text });
     runPreview(text);
+  }
+
+  /** The PDF is read here in the browser; only the extracted rows are sent to the server. */
+  async function readPdf(f: File, pw?: string) {
+    if (f.size > 30_000_000) {
+      setError("PDF is larger than 30 MB.");
+      return;
+    }
+    setReading(true);
+    setError(null);
+    try {
+      const { extractPagesInBrowser } = await import("@/lib/pdf/extract");
+      const pages = await extractPagesInBrowser(f, pw);
+      const { csv, ...info } = statementToCsv(pages);
+      setLocked(null);
+      setPassword("");
+      setPdfInfo(info);
+      setFile({ name: f.name, text: csv });
+      runPreview(csv);
+    } catch (e) {
+      if (e instanceof PdfPasswordError) {
+        setLocked({ file: f, incorrect: e.incorrect });
+        return;
+      }
+      setError((e as Error).message);
+    } finally {
+      setReading(false);
+    }
   }
 
   function commit() {
@@ -70,6 +109,7 @@ export function Importer({ accounts, initialAccountId }: { accounts: Account[]; 
       );
       setPreview(null);
       setFile(null);
+      setPdfInfo(null);
     });
   }
 
@@ -89,6 +129,8 @@ export function Importer({ accounts, initialAccountId }: { accounts: Account[]; 
               setAccountId(e.target.value);
               setPreview(null);
               setFile(null);
+              setPdfInfo(null);
+              setLocked(null);
             }}
           >
             {accounts.map((a) => (
@@ -99,12 +141,27 @@ export function Importer({ accounts, initialAccountId }: { accounts: Account[]; 
           </select>
         </div>
         <div className="field">
-          <label htmlFor="file">CSV file</label>
-          <input id="file" type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files?.[0])} key={accountId + (done ?? "")} />
+          <label htmlFor="file">Statement <span className="hint">CSV or PDF</span></label>
+          <input id="file" type="file" accept=".csv,text/csv,.pdf,application/pdf" onChange={(e) => onFile(e.target.files?.[0])} key={accountId + (done ?? "")} />
         </div>
       </div>
 
-      {pending && <p role="status">Working…</p>}
+      {(pending || reading) && <p role="status">{reading ? "Reading PDF…" : "Working…"}</p>}
+      {locked && (
+        <form
+          className="inline"
+          onSubmit={(e) => {
+            e.preventDefault();
+            readPdf(locked.file, password);
+          }}
+        >
+          <div className="field">
+            <label htmlFor="pdf-pw">{locked.incorrect ? "Wrong password — try again" : "This PDF is password-protected"}</label>
+            <input id="pdf-pw" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </div>
+          <button type="submit" disabled={reading || !password}>Open PDF</button>
+        </form>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       {done && (
         <p className="callout ok" role="status">
@@ -119,6 +176,20 @@ export function Importer({ accounts, initialAccountId }: { accounts: Account[]; 
               This exact file was already imported{preview.previousFileImport.filename ? ` (${preview.previousFileImport.filename})` : ""}. Nothing new will be added
               unless the mapping changed.
             </p>
+          )}
+          {pdfInfo && (
+            <div className={`callout ${pdfInfo.warnings.length ? "warn" : "info"}`}>
+              Read {pdfInfo.rowCount} transaction(s) from the PDF.
+              {pdfInfo.balanceCheck && pdfInfo.balanceCheck.matched === pdfInfo.balanceCheck.checked && (
+                <> The running balance agrees with every row.</>
+              )}{" "}
+              PDF layouts vary, so compare a few rows with the statement before importing.
+              {pdfInfo.warnings.length > 0 && (
+                <ul>
+                  {pdfInfo.warnings.map((w) => <li key={w}>{w}</li>)}
+                </ul>
+              )}
+            </div>
           )}
           <p className="muted">
             {preview.mappingSource === "saved" && <>Using your saved mapping for {account.name}.</>}
@@ -200,6 +271,10 @@ export function Importer({ accounts, initialAccountId }: { accounts: Account[]; 
       )}
     </div>
   );
+}
+
+function isPdf(f: File) {
+  return f.type === "application/pdf" || /\.pdf$/i.test(f.name);
 }
 
 function defaultMapping(headers: string[]): Mapping {

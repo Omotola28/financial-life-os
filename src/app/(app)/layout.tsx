@@ -19,7 +19,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Link href="/transactions?review=needs">
           Review {review > 0 && <span className="badge">{review}</span>}
         </Link>
-        <Link href="/import">Import CSV</Link>
+        <Link href="/import">Import</Link>
+        <Link href="/connections">Connections</Link>
         <Link href="/settings">Settings</Link>
         <div className="spacer" />
         <form action={logoutAction}>

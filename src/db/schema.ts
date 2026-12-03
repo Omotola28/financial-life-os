@@ -99,8 +99,8 @@ export const accounts = pgTable("accounts", {
   /** Accessible = counts towards "accessible cash" (current + instant-access savings). */
   accessible: boolean("accessible").notNull().default(false),
   includeInNetWorth: boolean("include_in_net_worth").notNull().default(true),
-  /** Provider's stable account ID once connected via API. */
-  externalId: text("external_id"),
+  /** "<connection key>|<provider account id>" once linked to an API connection. */
+  externalId: text("external_id").unique(),
   /** Card / loan details entered by the user. */
   creditLimitMinor: money("credit_limit_minor"),
   aprBasisPoints: integer("apr_basis_points"),
@@ -316,10 +316,19 @@ export const rules = pgTable("rules", {
 // ---------- Integrations (Stage 4 uses these) ----------
 export const connections = pgTable("connections", {
   id: uuid("id").primaryKey().defaultRandom(),
-  provider: text("provider").notNull().unique(), // monzo | trading212 | freeagent
-  status: text("status").notNull().default("disconnected"), // disconnected | connected | needs_reauth | error
+  /**
+   * Connection key: "monzo", "freeagent", "enablebanking" (app credentials only),
+   * "enablebanking:<bank>" (one consent per bank), "trading212:<label>" (one API key per T212 account).
+   */
+  provider: text("provider").notNull().unique(),
+  label: text("label"),
+  status: text("status").notNull().default("disconnected"), // disconnected | configured | awaiting_approval | connected | needs_reauth | error
   /** AES-256-GCM ciphertext of a JSON credential blob. Never sent to the browser. */
   credentialsEnc: text("credentials_enc"),
+  /** Non-secret details: consent expiry, bank name, when authorised. */
+  meta: jsonb("meta"),
+  /** Accounts the provider reported on the last sync, for linking. */
+  remoteAccounts: jsonb("remote_accounts"),
   scopesNote: text("scopes_note"),
   lastAttemptAt: ts("last_attempt_at"),
   lastSuccessAt: ts("last_success_at"),

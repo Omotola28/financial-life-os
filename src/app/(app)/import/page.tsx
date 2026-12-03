@@ -14,9 +14,10 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
     <>
       <div className="page-head">
         <div>
-          <h1>Import CSV</h1>
+          <h1>Import statements</h1>
           <p className="muted">
-            Preview everything before it&apos;s saved. Re-importing an overlapping statement is safe: rows already imported are skipped.
+            Upload a CSV export or a PDF statement and preview everything before it&apos;s saved. Re-importing an overlapping statement is safe: rows already
+            imported are skipped. PDFs are read in your browser; only the transaction rows are sent.
           </p>
         </div>
       </div>
@@ -27,6 +28,10 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
           <li><strong>Lloyds:</strong> online banking → account → View statements → Export → CSV. If one export doesn't cover the whole period, import several; overlaps are handled.</li>
           <li><strong>American Express:</strong> online account → Statements &amp; activity → Download → CSV.</li>
         </ul>
+        <p className="muted">
+          <strong>PDF statements:</strong> download the statement PDF from online banking (not a scan or photo). Rows are read from the table of
+          transactions; the running balance, when shown, is used to check them. CSV is still the most reliable when your bank offers it.
+        </p>
         <p className="muted">Recognised layouts: {PRESETS.map((p) => p.label).join(", ")}. Anything else can be mapped by hand and is remembered.</p>
       </details>
       {accounts.length === 0 ? (

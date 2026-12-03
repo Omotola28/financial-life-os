@@ -5,7 +5,8 @@ import { NextResponse, type NextRequest } from "next/server";
  * The real check (session exists, not expired) happens on the server in requireUser()
  * on every page, server action and route handler.
  */
-const PUBLIC = ["/login", "/setup"];
+// /api/cron checks CRON_SECRET itself (the scheduler has no session cookie).
+const PUBLIC = ["/login", "/setup", "/api/cron"];
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

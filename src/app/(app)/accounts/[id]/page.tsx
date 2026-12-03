@@ -27,7 +27,7 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
         </div>
         <div style={{ display: "flex", gap: "0.5rem" }}>
           <Link href={`/transactions?accountId=${a.id}`} className="button secondary">Transactions</Link>
-          <Link href={`/import?accountId=${a.id}`} className="button">Import CSV</Link>
+          <Link href={`/import?accountId=${a.id}`} className="button">Import statement</Link>
         </div>
       </div>
 
