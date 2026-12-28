@@ -33,6 +33,8 @@ export const users = pgTable("users", {
   email: text("email").notNull(),
   passwordHash: text("password_hash").notNull(),
   totpSecretEnc: text("totp_secret_enc").notNull(),
+  /** Last 30-second TOTP step used to log in; a code from this step or earlier is refused. */
+  totpLastStep: bigint("totp_last_step", { mode: "number" }),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
