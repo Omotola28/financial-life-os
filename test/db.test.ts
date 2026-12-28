@@ -18,6 +18,7 @@ const { listTransactions, saveOverride, createRule, setLinkStatus, reclassifyAll
 const { monthlyCashFlow, overview } = await import("@/server/overview");
 const { exportAll, exportTransactionsCsv } = await import("@/server/backup");
 const { detectPreset } = await import("@/lib/csv/mapping");
+const { claimTotpStep } = await import("@/lib/auth/replay");
 const { readCsv } = await import("@/lib/csv/parse");
 const { LLOYDS_CSV, AMEX_CSV, MONZO_CSV } = await import("./fixtures");
 
@@ -173,5 +174,15 @@ describe("balances, overview and export", () => {
     await seedDefaults(db);
     expect((await db.select().from(schema.entities)).length).toBe(2);
     expect((await db.select().from(schema.accounts).where(eq(schema.accounts.id, mettle)))[0].entityId).toBe(ents.find((e) => e.slug === "oms-digital")!.id);
+  });
+  it("lets each TOTP step log in once, even when two logins race", async () => {
+    const [u] = await db.insert(schema.users).values({ email: "replay@example.com", passwordHash: "x", totpSecretEnc: "v1:x", totpLastStep: 100 }).returning();
+    expect(await claimTotpStep(db, u.id, 100)).toBe(false); // the code used at setup can't log in
+    expect(await claimTotpStep(db, u.id, 99)).toBe(false);
+    expect(await claimTotpStep(db, u.id, 101)).toBe(true);
+    expect(await claimTotpStep(db, u.id, 101)).toBe(false); // replay
+    const race = await Promise.all([claimTotpStep(db, u.id, 102), claimTotpStep(db, u.id, 102)]);
+    expect(race.filter(Boolean)).toHaveLength(1);
+    await db.delete(schema.users).where(eq(schema.users.id, u.id));
   });
 });

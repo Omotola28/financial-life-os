@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { parseMinor, formatMinor, sumSameCurrency } from "@/lib/money";
 import { encrypt, decrypt } from "@/lib/crypto";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
-import { newTotpSecret, verifyTotp, currentTotp } from "@/lib/auth/totp";
+import { newTotpSecret, verifyTotp, currentTotp, totpStep, acceptsStep } from "@/lib/auth/totp";
 import { applyMapping, parseDate } from "@/lib/csv/parse";
 import { detectPreset } from "@/lib/csv/mapping";
 import { classify } from "@/lib/classify/classify";
@@ -62,6 +62,35 @@ describe("security primitives", () => {
     expect(verifyTotp(s, currentTotp(s, now - 30_000), now)).toBe(true);
     expect(verifyTotp(s, currentTotp(s, now - 120_000), now)).toBe(false);
     expect(verifyTotp(s, "12345", now)).toBe(false);
+  });
+  it("never accepts the same TOTP code twice (RFC 6238 §5.2)", () => {
+    const s = newTotpSecret();
+    const t0 = 1_800_000_000_000;
+    // The same code stays valid for up to 90 seconds, so value checks alone allow a replay.
+    const code = currentTotp(s, t0);
+    expect(verifyTotp(s, code, t0) && verifyTotp(s, code, t0 + 29_000)).toBe(true);
+    expect(totpStep(s, code, t0)).toBe(totpStep(s, code, t0 + 29_000));
+
+    // Model of the login gate: replay a stream of logins with codes from nearby steps, in any order.
+    let seed = 42;
+    const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) % n);
+    for (let run = 0; run < 2000; run++) {
+      let last: number | null = null;
+      const used = new Set<number>();
+      let at = t0 + rand(1000) * 1000;
+      for (let i = 0; i < 12; i++) {
+        at += rand(3) * 10_000;
+        const c = currentTotp(s, at + (rand(5) - 2) * 30_000);
+        const step = totpStep(s, c, at);
+        if (acceptsStep(last, step)) {
+          expect(used.has(step!)).toBe(false); // safety: each step logs in at most once
+          used.add(step!);
+          last = step;
+        } else if (step !== null && (last === null || step > last)) {
+          throw new Error("a fresh, valid code was refused"); // liveness: newer valid codes still work
+        }
+      }
+    }
   });
 });
 

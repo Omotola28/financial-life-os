@@ -7,7 +7,8 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { decrypt, encrypt, safeEqual } from "@/lib/crypto";
 import { hashPassword, verifyPassword, MIN_PASSWORD_LENGTH } from "@/lib/auth/password";
-import { newTotpSecret, verifyTotp } from "@/lib/auth/totp";
+import { newTotpSecret, totpStep } from "@/lib/auth/totp";
+import { claimTotpStep } from "@/lib/auth/replay";
 import { clientIpHash, createSession, destroySession, isRateLimited } from "@/lib/auth/session";
 import { audit } from "@/server/accounts";
 import { readPendingSetup, SETUP_COOKIE } from "@/lib/auth/setup";
@@ -31,7 +32,9 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
   const [user] = await db.select().from(schema.users).where(eq(schema.users.email, email));
   // Always run the password hash to keep timing similar whether or not the user exists.
   const passwordOk = await verifyPassword(password, user?.passwordHash ?? "scrypt$32768$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAA");
-  const codeOk = !!user && passwordOk && verifyTotp(decrypt(user.totpSecretEnc), code);
+  const step = user && passwordOk ? totpStep(decrypt(user.totpSecretEnc), code) : null;
+  // Each code logs in once: a step already used (by this or an earlier login) is refused.
+  const codeOk = !!user && step !== null && (await claimTotpStep(db, user.id, step));
 
   await db.insert(schema.loginAttempts).values({ ipHash: ip, success: codeOk });
   if (!user || !codeOk) return { error: "Email, password or code is incorrect.", email };
@@ -84,7 +87,8 @@ export async function setupStartAction(_: FormState, form: FormData): Promise<Fo
 export async function setupFinishAction(_: FormState, form: FormData): Promise<FormState> {
   const pending = await readPendingSetup();
   if (!pending) return { error: "Setup session expired. Start again." };
-  if (!verifyTotp(pending.totpSecret, String(form.get("code") ?? ""))) {
+  const step = totpStep(pending.totpSecret, String(form.get("code") ?? ""));
+  if (step === null) {
     return { error: "That code didn't match. Check your authenticator app's clock and try the next code." };
   }
   const created = await db.transaction(async (tx) => {
@@ -94,7 +98,7 @@ export async function setupFinishAction(_: FormState, form: FormData): Promise<F
     if ((r?.n ?? 0) > 0) return null;
     const [u] = await tx
       .insert(schema.users)
-      .values({ email: pending.email, passwordHash: pending.passwordHash, totpSecretEnc: encrypt(pending.totpSecret) })
+      .values({ email: pending.email, passwordHash: pending.passwordHash, totpSecretEnc: encrypt(pending.totpSecret), totpLastStep: step })
       .returning();
     return u;
   });
